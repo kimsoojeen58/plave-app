@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>플레이브 포카 정리</title>
+
+<style>
+body { margin:0; font-family:'Segoe UI',sans-serif; background:linear-gradient(135deg,#e0c3fc,#8ec5fc);} 
+header { padding:20px; text-align:center; color:white; font-size:22px; font-weight:bold; }
+.tabs { display:flex; gap:5px; padding:10px; }
+.tabs button { flex:1; padding:10px; border:none; border-radius:12px; background:rgba(255,255,255,0.4); backdrop-filter:blur(10px); }
+.tabs button.active { background:white; color:#6c5ce7; }
+.container { padding:15px; }
+.grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(120px,1fr)); gap:10px; }
+.card { background:white; border-radius:18px; padding:10px; box-shadow:0 8px 20px rgba(0,0,0,0.1);} 
+.card img { width:100%; border-radius:12px; }
+.progress-box { background:white; padding:10px; border-radius:15px; margin-bottom:15px; }
+input { width:100%; padding:10px; margin-bottom:10px; border:none; border-radius:10px; }
+button.main { width:100%; padding:12px; border:none; border-radius:12px; background:#6c5ce7; color:white; font-weight:bold; }
+.upload-box { border:2px dashed #aaa; border-radius:15px; padding:15px; text-align:center; background:white; margin-bottom:15px; }
+.upload-actions { display:flex; gap:10px; margin-top:10px; }
+.upload-actions button { flex:1; padding:10px; border:none; border-radius:10px; background:#ddd; }
+.trade-box { background:white; padding:15px; border-radius:15px; }
+.section-header { display:flex; justify-content:space-between; align-items:center; margin-top:5px; }
+.add-btn { border:none; background:#6c5ce7; color:white; border-radius:10px; padding:6px 10px; font-size:12px; cursor:pointer; }
+canvas { margin-top:15px; width:100%; border-radius:12px; }
+
+/* 선택된 카드 크게 */
+.selected-preview {
+  display:flex;
+  gap:10px;
+  margin-bottom:10px;
+}
+.preview-card {
+  flex:1;
+  background:white;
+  border-radius:15px;
+  padding:10px;
+  text-align:center;
+}
+.preview-card img {
+  width:100%;
+  border-radius:12px;
+}
+
+/* 모달 */
+.modal {
+  position:fixed;
+  top:0; left:0;
+  width:100%; height:100%;
+  background:rgba(0,0,0,0.6);
+  display:none;
+  align-items:center;
+  justify-content:center;
+}
+.modal-content {
+  background:white;
+  padding:15px;
+  border-radius:15px;
+  width:90%;
+  max-height:80%;
+  overflow:auto;
+}
+</style>
+</head>
+<body>
+
+<header>💜 PLAVE 포카 정리</header>
+
+<div class="tabs">
+<button onclick="showTab('all')" class="active">전체</button>
+<button onclick="showTab('trade')">교환</button>
+</div>
+
+<!-- 전체 -->
+<div class="container" id="allTab">
+<div class="upload-box">
+<input id="member" placeholder="멤버 이름">
+<input id="album" placeholder="앨범">
+<p>📸 포카 추가</p>
+<img id="preview" style="display:none; width:100%; border-radius:10px;">
+<div class="upload-actions">
+<button onclick="image.click()">갤러리</button>
+<button onclick="camera.click()">카메라</button>
+</div>
+<input type="file" id="image" accept="image/*" style="display:none" onchange="previewImage(event)">
+<input type="file" id="camera" accept="image/*" capture="environment" style="display:none" onchange="previewImage(event)">
+<button class="main" onclick="addCard()">추가</button>
+</div>
+<div class="progress-box" id="progress"></div>
+<div class="grid" id="cardList"></div>
+</div>
+
+<!-- 교환 -->
+<div class="container" id="tradeTab" style="display:none">
+<div class="trade-box">
+
+<div class="selected-preview">
+  <div class="preview-card">
+    <p>있어요</p>
+    <img id="havePreview">
+  </div>
+  <div class="preview-card">
+    <p>구해요</p>
+    <img id="wantPreview">
+  </div>
+</div>
+
+<div class="section-header">
+<p><b>있어요</b></p>
+<button class="add-btn" onclick="openSelector('have')">+ 카드추가</button>
+</div>
+
+<div class="section-header">
+<p><b>구해요</b></p>
+<button class="add-btn" onclick="openSelector('want')">+ 카드추가</button>
+</div>
+
+<button class="main" onclick="generateTrade()">교환 이미지 만들기</button>
+<button class="main" onclick="downloadImage()" style="margin-top:10px; background:#00b894;">이미지 다운로드</button>
+<canvas id="tradeCanvas" width="400" height="250"></canvas>
+</div>
+</div>
+
+<!-- 모달 -->
+<div class="modal" id="modal">
+  <div class="modal-content">
+    <div class="grid" id="modalGrid"></div>
+  </div>
+</div>
+
+<script>
+let cards = JSON.parse(localStorage.getItem('cards')) || [];
+let selectedImage=null;
+let selectedHave=null;
+let selectedWant=null;
+let currentType=null;
+
+function save(){ localStorage.setItem('cards', JSON.stringify(cards)); }
+
+function showTab(tab){
+  allTab.style.display='none'; tradeTab.style.display='none';
+  document.getElementById(tab+'Tab').style.display='block';
+  if(tab==='trade') updatePreview();
+}
+
+function previewImage(e){
+  let file=e.target.files[0];
+  let reader=new FileReader();
+  reader.onload=x=>{
+    selectedImage=x.target.result;
+    preview.src=selectedImage;
+    preview.style.display='block';
+  }
+  if(file) reader.readAsDataURL(file);
+}
+
+function addCard(){
+  if(!selectedImage) return alert('이미지 넣어줘!');
+  cards.push({member:member.value, album:album.value, img:selectedImage});
+  selectedImage=null; preview.style.display='none';
+  image.value=''; camera.value='';
+  save(); render();
+}
+
+function render(){
+  cardList.innerHTML='';
+  let count={};
+  cards.forEach((c,i)=>{
+    count[c.member]=(count[c.member]||0)+1;
+    cardList.innerHTML+=`<div class='card'><img src='${c.img}'><p>${c.member}</p></div>`;
+  });
+  let t='📊 보유 현황<br>';
+  for(let k in count) t+=`${k} · ${count[k]}장<br>`;
+  progress.innerHTML=t;
+}
+
+function openSelector(type){
+  currentType=type;
+  modal.style.display='flex';
+  modalGrid.innerHTML='';
+  cards.forEach((c,i)=>{
+    modalGrid.innerHTML+=`<div class='card' onclick='selectCard(${i})'><img src='${c.img}'></div>`;
+  });
+}
+
+function selectCard(i){
+  if(currentType==='have') selectedHave=i;
+  else selectedWant=i;
+  modal.style.display='none';
+  updatePreview();
+}
+
+function updatePreview(){
+  havePreview.src = selectedHave!==null ? cards[selectedHave].img : '';
+  wantPreview.src = selectedWant!==null ? cards[selectedWant].img : '';
+}
+
+function generateTrade(){
+  if(selectedHave===null || selectedWant===null) return alert('선택해줘!');
+  let ctx=tradeCanvas.getContext('2d');
+  ctx.fillStyle='#fff'; ctx.fillRect(0,0,400,250);
+  ctx.fillStyle='#6c5ce7'; ctx.font='bold 18px sans-serif';
+  ctx.fillText('있어요',60,30);
+  ctx.fillText('구해요',260,30);
+
+  let img1=new Image(); 
+  img1.onload=()=>{
+    ctx.drawImage(img1,30,50,120,150);
+    let img2=new Image();
+    img2.onload=()=>{
+      ctx.drawImage(img2,250,50,120,150);
+    }
+    img2.src=cards[selectedWant].img;
+  }
+  img1.src=cards[selectedHave].img;
+}
+
+function downloadImage(){
+  let link = document.createElement('a');
+  link.download = 'plave_trade.png';
+  link.href = tradeCanvas.toDataURL('image/png');
+  link.click();
+}
+
+render();
+</script>
+
+</body>
+</html>
